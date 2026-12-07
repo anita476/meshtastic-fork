@@ -1,5 +1,5 @@
 #pragma once
-#ifndef DHT_JSON_ENABLED
+#ifdef DHT_JSON_ENABLED
 
 #include "SinglePortModule.h"
 #include "concurrency/OSThread.h"

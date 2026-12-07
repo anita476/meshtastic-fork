@@ -348,7 +348,7 @@ void setupModules()
     // acks
     routingModule = new RoutingModule();
 
-#ifndef DHT_JSON_ENABLED
+#ifdef DHT_JSON_ENABLED
     new DhtJsonModule();
 #endif
 }

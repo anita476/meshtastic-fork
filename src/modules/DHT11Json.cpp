@@ -1,13 +1,13 @@
-#ifndef DHT_JSON_ENABLEDS
+#ifdef DHT_JSON_ENABLED
 #include "DHT11Json.hpp"
-
-#include "DhtJsonModule.h"
 #include "MeshService.h"
 #include "main.h"
 #include <DHT.h>
 
-#ifndef DHT_JSON_PIN 13 // default
-#define DHT_JSON_INTERVAL_MS (15 * 60 * 1000) // every 15 mins
+#ifndef DHT_JSON_PIN
+#define DHT_JSON_PIN 13 // default
+#endif
+#define DHT_JSON_INTERVAL_MS (10 * 1000) // every 15 mins
 
 static DHT dht(DHT_JSON_PIN, DHT11);
 
@@ -26,14 +26,14 @@ int32_t DhtJsonModule::runOnce()
 }
 
 bool DhtJsonModule::sendReading()
+{
     float t = dht.readTemperature();
     float h = dht.readHumidity();
     if (isnan(t) || isnan(h)) {
-{
         LOG_WARN("DHT11: lectura invalida");
         return false;
     }
-
+    LOG_INFO("DHT11: t=%.1f h=%.0f", t, h);
     meshtastic_MeshPacket *p = allocDataPacket();
     p->to = NODENUM_BROADCAST;
     p->want_ack = false;
