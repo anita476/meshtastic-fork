@@ -13,6 +13,8 @@ class DhtJsonModule : private concurrency::OSThread, public SinglePortModule
     int32_t runOnce() override;
 
   private:
-    bool sendReading();
+    bool sendReading(uint8_t sensorId);
+    uint32_t lastTemperatureSentMs = 0;
+    uint32_t lastHumiditySentMs = 0;
 };
 #endif
