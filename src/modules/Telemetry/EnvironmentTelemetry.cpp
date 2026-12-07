@@ -124,11 +124,10 @@ extern void drawCommonHeader(OLEDDisplay *display, int16_t x, int16_t y, const c
 #include "Sensor/T1000xSensor.h"
 #endif
 
-#if defined(MAX31865_CS) && __has_include(<Adafruit_MAX31865.h>)
 #include "Sensor/MAX31865Sensor.h"
-#endif
 
 #if ARCH_PORTDUINO
+#include "PeripheralConfig.h"
 #include "Sensor/CommandSensor.h"
 #endif
 
@@ -319,9 +318,12 @@ void EnvironmentTelemetryModule::i2cScanFinished(ScanI2C *i2cScanner)
 #endif
 
 #if !MESHTASTIC_EXCLUDE_ENVIRONMENTAL_SENSOR && !MESHTASTIC_EXCLUDE_ENVIRONMENTAL_SENSOR_EXTERNAL
-#if defined(MAX31865_CS) && __has_include(<Adafruit_MAX31865.h>)
-    // SPI device, probed in initDevice()
-    addSensor<MAX31865Sensor>(i2cScanner, ScanI2C::DeviceType::NONE);
+#if HAS_MAX31865
+#ifdef PORTDUINO_LINUX_HARDWARE
+    if (peripheralConfigured("MAX31865"))
+#endif
+        // SPI device, probed in initDevice()
+        addSensor<MAX31865Sensor>(i2cScanner, ScanI2C::DeviceType::NONE);
 #endif
     addSensor<RCWL9620Sensor>(i2cScanner, ScanI2C::DeviceType::RCWL9620);
     addSensor<CGRadSensSensor>(i2cScanner, ScanI2C::DeviceType::CGRADSENS);
@@ -611,6 +613,7 @@ void EnvironmentTelemetryModule::drawFrame(OLEDDisplay *display, OLEDDisplayUiSt
     if (m.has_iaq) {
         String aqi = "IAQ: " + String(m.iaq);
         const char *bannerMsg = nullptr; // Default: no banner
+        uint8_t alertBand = 0;           // 0 = below the banner threshold
 
         if (m.iaq <= 25)
             aqi += " (Excellent)";
@@ -623,33 +626,43 @@ void EnvironmentTelemetryModule::drawFrame(OLEDDisplay *display, OLEDDisplayUiSt
         else if (m.iaq <= 200) {
             aqi += " (Unhealthy)";
             bannerMsg = "Unhealthy IAQ";
+            alertBand = 1;
         } else if (m.iaq <= 300) {
             aqi += " (Very Unhealthy)";
             bannerMsg = "Very Unhealthy IAQ";
+            alertBand = 2;
         } else {
             aqi += " (Hazardous)";
             bannerMsg = "Hazardous IAQ";
+            alertBand = 3;
         }
 
         entries.push_back(aqi);
 
         // === IAQ alert logic ===
-        static uint32_t lastAlertTime = 0;
-        uint32_t now = millis();
+        // Only our own reading may touch the alert state. In Mesh display mode this frame also
+        // draws remote nodes, and letting a remote one re-arm the ladder would replay the banner
+        // and buzzer for local air that has not recovered.
+        if (isLocalTelemetry) {
+            if (!alertBand) {
+                lastAlertBand = 0; // back under the threshold: re-arm escalation
+            } else {
+                // A step up in band bypasses the cooldown: a fast climb through two bands would
+                // otherwise show only the first banner and never reach the buzzer.
+                const bool cooledDown = lastAlertMs == 0 || Throttle::hasElapsed(lastAlertMs, IAQ_ALERT_COOLDOWN_MS);
+                if (alertBand > lastAlertBand || cooledDown) {
+                    LOG_INFO("drawFrame: IAQ %d (own) - showing banner: %s", m.iaq, bannerMsg);
+                    screen->showSimpleBanner(bannerMsg, 3000);
 
-        bool isOwnTelemetry = isLocalTelemetry;
-        bool isCooldownOver = (now - lastAlertTime > 60000);
+                    // Only buzz if IAQ is over 200
+                    if (m.iaq > 200 && moduleConfig.external_notification.enabled && !externalNotificationModule->getMute()) {
+                        playLongBeep();
+                    }
 
-        if (isOwnTelemetry && bannerMsg && isCooldownOver) {
-            LOG_INFO("drawFrame: IAQ %d (own) - showing banner: %s", m.iaq, bannerMsg);
-            screen->showSimpleBanner(bannerMsg, 3000);
-
-            // Only buzz if IAQ is over 200
-            if (m.iaq > 200 && moduleConfig.external_notification.enabled && !externalNotificationModule->getMute()) {
-                playLongBeep();
+                    lastAlertMs = Time::skipZero(Time::getMillis());
+                    lastAlertBand = alertBand;
+                }
             }
-
-            lastAlertTime = now;
         }
     }
     if (m.voltage != 0 || m.current != 0)
