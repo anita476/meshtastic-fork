@@ -131,6 +131,10 @@
 #if defined(HAS_HARDWARE_WATCHDOG)
 #include "watchdog/watchdogThread.h"
 #endif
+
+#if DHT_JSON_ENABLED
+#include "modules/DHT11Json.hpp"
+#endif
 #if ARCH_PORTDUINO && HAS_TELEMETRY && HAS_SENSOR && !MESHTASTIC_EXCLUDE_ENVIRONMENTAL_SENSOR
 // A Sensors: entry is read only by the telemetry module its Type belongs to; say so when that module is off.
 static void warnUnreadCommandSensors()
@@ -343,4 +347,8 @@ void setupModules()
     // NOTE! This module must be added LAST because it likes to check for replies from other modules and avoid sending extra
     // acks
     routingModule = new RoutingModule();
+
+#ifndef DHT_JSON_ENABLED
+    new DhtJsonModule();
+#endif
 }
